@@ -5,10 +5,12 @@ import (
 )
 
 func main() {
-	handler := http.NewServeMux()
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServer(http.Dir(".")))
+
 	server := http.Server{
 		Addr:    ":8080",
-		Handler: handler,
+		Handler: mux,
 	}
 
 	server.ListenAndServe()
