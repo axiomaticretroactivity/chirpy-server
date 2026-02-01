@@ -18,3 +18,16 @@ func replaceContent(input, replacement string, toReplace []string) string {
 
 	return strings.Join(words, " ")
 }
+
+func isEmail(input string) bool {
+	if len(input) == 0 {
+		return false
+	}
+
+	containsAtSymbol := strings.ContainsRune(input, '@')
+	containsPeriod := strings.ContainsRune(input, '.')
+	if containsAtSymbol && containsPeriod {
+		return true
+	}
+	return false
+}
