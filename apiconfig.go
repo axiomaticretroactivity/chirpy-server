@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/axiomaticretroactivity/chirpy-serve/internal/database"
+	"github.com/google/uuid"
 )
 
 type apiConfig struct {
@@ -54,9 +55,10 @@ func (cfg *apiConfig) handlerReset(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("Reset success"))
 }
 
-func (cfg *apiConfig) handlerValidateChirp(w http.ResponseWriter, r *http.Request) {
+func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
-		Body string `json:"body"`
+		Body   string    `json:"body"`
+		UserID uuid.UUID `json:"user_id"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -73,11 +75,26 @@ func (cfg *apiConfig) handlerValidateChirp(w http.ResponseWriter, r *http.Reques
 	}
 	cleanedBody := replaceContent(params.Body, "****", profanity)
 
-	type returnVals struct {
-		CleanedBody string `json:"cleaned_body"`
+	chirp, err := cfg.dbQueries.CreateChirp(
+		r.Context(),
+		database.CreateChirpParams{
+			Body:   cleanedBody,
+			UserID: params.UserID,
+		},
+	)
+	if err != nil {
+		respondWithError(w, 500, "Error creating chirp")
+		return
 	}
-	respBody := returnVals{CleanedBody: cleanedBody}
-	respondWithJSON(w, 200, respBody)
+
+	respBody := createdChirp{
+		ID:        chirp.ID.String(),
+		CreatedAt: chirp.CreatedAt.String(),
+		UpdatedAt: chirp.UpdatedAt.String(),
+		Body:      chirp.Body,
+		UserID:    chirp.UserID.String(),
+	}
+	respondWithJSON(w, 201, respBody)
 }
 
 func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -104,13 +121,7 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	type returnVals struct {
-		ID        string `json:"id"`
-		CreatedAt string `json:"created_at"`
-		UpdatedAt string `json:"updated_at"`
-		Email     string `json:"email"`
-	}
-	respBody := returnVals{
+	respBody := createdUser{
 		ID:        user.ID.String(),
 		CreatedAt: user.CreatedAt.String(),
 		UpdatedAt: user.UpdatedAt.String(),
