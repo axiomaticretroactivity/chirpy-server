@@ -4,21 +4,6 @@ import (
 	"strings"
 )
 
-type createdUser struct {
-	ID        string `json:"id"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-	Email     string `json:"email"`
-}
-
-type createdChirp struct {
-	ID        string `json:"id"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-	Body      string `json:"body"`
-	UserID    string `json:"user_id"`
-}
-
 var profanity = []string{"kerfuffle", "sharbert", "fornax"}
 
 func replaceContent(input, replacement string, toReplace []string) string {
