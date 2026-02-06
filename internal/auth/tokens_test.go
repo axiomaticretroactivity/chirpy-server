@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -61,5 +62,22 @@ func TestValidateJWT_ExpiredToken(t *testing.T) {
 	_, err = ValidateJWT(token, "mild meme")
 	if err == nil {
 		t.Fatalf("ValidateJWT failed to catch expired token")
+	}
+}
+
+func TestGetBearerToken(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer some-token-here")
+	_, err := GetBearerToken(headers)
+	if err != nil {
+		t.Fatalf("GetBearerToken failed to get token")
+	}
+}
+
+func TestGetBearerToken_BlankHeader(t *testing.T) {
+	headers := http.Header{}
+	_, err := GetBearerToken(headers)
+	if err == nil {
+		t.Fatalf("GetBearerToken failed to catch blank header")
 	}
 }
