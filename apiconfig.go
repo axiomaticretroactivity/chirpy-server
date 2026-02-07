@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,11 +22,12 @@ type apiConfig struct {
 }
 
 type userResponse struct {
-	ID        uuid.UUID `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Email     string    `json:"email"`
-	Token     string    `json:"token"`
+	ID           uuid.UUID `json:"id"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Email        string    `json:"email"`
+	Token        string    `json:"token"`
+	RefreshToken string    `json:"refresh_token"`
 }
 
 type chirpResponse struct {
@@ -34,6 +36,10 @@ type chirpResponse struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Body      string    `json:"body"`
 	UserID    string    `json:"user_id"`
+}
+
+type refreshResponse struct {
+	Token string `json:"token"`
 }
 
 type contextKey string
@@ -113,10 +119,7 @@ func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request)
 
 	ctx := r.Context()
 	val := ctx.Value(contextKeyUserID)
-	userID, ok := val.(uuid.UUID)
-	if !ok {
-		respondWithError(w, 401, "You are not logged in")
-	}
+	userID := val.(uuid.UUID)
 	params.UserID = userID
 
 	if len(params.Body) > 140 {
@@ -190,11 +193,10 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 	respondWithJSON(w, 201, respBody)
 }
 
-func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
+func (cfg *apiConfig) handlerUpdateUser(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
-		Password         string `json:"password"`
-		Email            string `json:"email"`
-		ExpiresInSeconds int    `json:"expires_in_seconds"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -205,9 +207,60 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defaultLoggedInSeconds := 3600
-	if params.ExpiresInSeconds <= 0 || params.ExpiresInSeconds > defaultLoggedInSeconds {
-		params.ExpiresInSeconds = defaultLoggedInSeconds
+	ctx := r.Context()
+	val := ctx.Value(contextKeyUserID)
+	userID := val.(uuid.UUID)
+
+	_, err = cfg.dbQueries.GetUserByID(r.Context(), userID)
+	if err != nil {
+		respondWithError(w, 500, "Failed to retrieve user info")
+	}
+
+	if !isEmail(params.Email) {
+		respondWithError(w, 400, "Invalid email for user")
+		return
+	}
+
+	hashedPassword, err := auth.HashPassword(params.Password)
+	if err != nil {
+		respondWithError(w, 500, "Error creating password")
+		return
+	}
+
+	user, err := cfg.dbQueries.UpdateUserInfo(
+		r.Context(),
+		database.UpdateUserInfoParams{
+			ID:             userID,
+			Email:          params.Email,
+			HashedPassword: hashedPassword,
+		})
+
+	if err != nil {
+		respondWithError(w, 500, "Error updating user")
+		return
+	}
+
+	respBody := userResponse{
+		ID:        user.ID,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: user.UpdatedAt,
+		Email:     user.Email,
+	}
+	respondWithJSON(w, 200, respBody)
+}
+
+func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Password string `json:"password"`
+		Email    string `json:"email"`
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	if err != nil {
+		respondWithError(w, 400, "Something went wrong")
+		return
 	}
 
 	user, err := cfg.dbQueries.GetUserByEmail(r.Context(), params.Email)
@@ -222,21 +275,89 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expiresIn := time.Duration(params.ExpiresInSeconds) * time.Second
-	token, err := auth.MakeJWT(user.ID, cfg.secret, expiresIn)
+	defaultLoggedInSeconds := 3600 // seconds, or one hour
+	accessTokenExpiresIn := time.Duration(defaultLoggedInSeconds) * time.Second
+	token, err := auth.MakeJWT(user.ID, cfg.secret, accessTokenExpiresIn)
+	if err != nil {
+		respondWithError(w, 500, "Failed to provide access token")
+		return
+	}
+
+	defaultRefreshTokenLife := 1440 // hours, or sixty days
+	refreshTokenExpiresIn := time.Duration(defaultRefreshTokenLife) * time.Hour
+	refreshTokenString, err := auth.MakeRefreshToken()
+	if err != nil {
+		respondWithError(w, 500, "Failed to provide refresh token")
+		return
+	}
+	refreshToken, err := cfg.dbQueries.CreateRefreshToken(
+		r.Context(),
+		database.CreateRefreshTokenParams{
+			Token:     refreshTokenString,
+			UserID:    user.ID,
+			ExpiresAt: time.Now().Add(refreshTokenExpiresIn),
+			RevokedAt: sql.NullTime{Valid: false},
+		})
+
+	respBody := userResponse{
+		ID:           user.ID,
+		CreatedAt:    user.CreatedAt,
+		UpdatedAt:    user.UpdatedAt,
+		Email:        user.Email,
+		Token:        token,
+		RefreshToken: refreshToken.Token,
+	}
+	respondWithJSON(w, 200, respBody)
+}
+
+func (cfg *apiConfig) handlerRefresh(w http.ResponseWriter, r *http.Request) {
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Bad auth header")
+		return
+	}
+
+	refreshToken, err := cfg.dbQueries.GetRefreshToken(r.Context(), token)
+	if err != nil || time.Now().After(refreshToken.ExpiresAt) || refreshToken.RevokedAt.Valid {
+		respondWithError(w, 401, "You are not logged in")
+		return
+	}
+
+	userID, err := cfg.dbQueries.GetUserFromRefreshToken(r.Context(), refreshToken.Token)
+	if err != nil {
+		respondWithError(w, 404, "User not found")
+		return
+	}
+
+	defaultTokenLife := 3600 // seconds, or one hour
+	accessTokenExpiresIn := time.Duration(defaultTokenLife) * time.Second
+	accessToken, err := auth.MakeJWT(userID, cfg.secret, accessTokenExpiresIn)
 	if err != nil {
 		respondWithError(w, 500, "Failed to provide token")
 		return
 	}
 
-	respBody := userResponse{
-		ID:        user.ID,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
-		Email:     user.Email,
-		Token:     token,
+	respBody := refreshResponse{
+		Token: accessToken,
 	}
+
 	respondWithJSON(w, 200, respBody)
+}
+
+func (cfg *apiConfig) handlerRevoke(w http.ResponseWriter, r *http.Request) {
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "You are not logged in")
+		return
+	}
+
+	err = cfg.dbQueries.RevokeRefreshToken(r.Context(), token)
+	if err != nil {
+		respondWithError(w, 404, "No token found to revoke")
+		return
+	}
+
+	w.WriteHeader(204)
 }
 
 func (cfg *apiConfig) handlerGetAllChirps(w http.ResponseWriter, r *http.Request) {

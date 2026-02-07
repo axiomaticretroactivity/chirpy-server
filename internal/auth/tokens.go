@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -39,11 +41,19 @@ func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 
-	subject, err := token.Claims.GetSubject()
-	if err != nil {
-		return uuid.Nil, err
+	// get subject by type assertion instead of the nice provided method, because we have to do it anyway for expires_at.
+	// this is stupid.
+	claims, ok := token.Claims.(*jwt.RegisteredClaims)
+	if !ok {
+		return uuid.Nil, fmt.Errorf("invalid token claims")
 	}
 
+	expiresAt := claims.ExpiresAt
+	if expiresAt == nil || time.Now().After(expiresAt.Time) {
+		return uuid.Nil, fmt.Errorf("expired token")
+	}
+
+	subject := claims.Subject
 	userID, err := uuid.Parse(subject)
 	if err != nil {
 		return uuid.Nil, err
@@ -58,5 +68,15 @@ func GetBearerToken(headers http.Header) (string, error) {
 		return "", fmt.Errorf("No Authorization header")
 	}
 	token := strings.Split(tokenString, " ")[1]
+	return token, nil
+}
+
+func MakeRefreshToken() (string, error) {
+	tokenData := make([]byte, 32)
+	_, err := rand.Read(tokenData)
+	if err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(tokenData)
 	return token, nil
 }
