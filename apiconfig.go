@@ -411,7 +411,7 @@ func (cfg *apiConfig) handlerRevoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (cfg *apiConfig) handlerGetAllChirps(w http.ResponseWriter, r *http.Request) {
+func (cfg *apiConfig) handlerGetChirps(w http.ResponseWriter, r *http.Request) {
 	chirps, err := cfg.dbQueries.GetAllChirps(r.Context())
 	if err != nil {
 		respondWithError(w, 500, "Failed to get chirps")
@@ -419,9 +419,22 @@ func (cfg *apiConfig) handlerGetAllChirps(w http.ResponseWriter, r *http.Request
 	}
 
 	var chirpsSlice []database.Chirp
+	authorIDString := r.URL.Query().Get("author_id")
+	authorID, err := uuid.Parse(authorIDString)
+	if err != nil {
+		authorID = uuid.Nil
+	}
 
-	for _, chirp := range chirps {
-		chirpsSlice = append(chirpsSlice, chirp)
+	if authorID == uuid.Nil {
+		for _, chirp := range chirps {
+			chirpsSlice = append(chirpsSlice, chirp)
+		}
+	} else {
+		for _, chirp := range chirps {
+			if chirp.UserID == authorID {
+				chirpsSlice = append(chirpsSlice, chirp)
+			}
+		}
 	}
 
 	respondWithJSON(w, 200, chirpsSlice)
