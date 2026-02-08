@@ -39,6 +39,7 @@ func main() {
 	mux.HandleFunc("POST /admin/reset", apiCfg.handlerReset)
 	mux.Handle("POST /api/chirps", apiCfg.middlewareLoggedIn(http.HandlerFunc(apiCfg.handlerCreateChirp)))
 	mux.HandleFunc("GET /api/chirps/{id}", apiCfg.handlerGetChirp)
+	mux.Handle("DELETE /api/chirps/{id}", apiCfg.middlewareLoggedIn(http.HandlerFunc(apiCfg.handlerDeleteChirp)))
 	mux.HandleFunc("GET /api/chirps", apiCfg.handlerGetAllChirps)
 	mux.HandleFunc("POST /api/users", apiCfg.handlerCreateUser)
 	mux.Handle("PUT /api/users", apiCfg.middlewareLoggedIn(http.HandlerFunc(apiCfg.handlerUpdateUser)))
