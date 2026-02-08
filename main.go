@@ -30,8 +30,8 @@ func main() {
 	apiCfg.dbQueries = database.New(db)
 
 	apiCfg.secret = os.Getenv("SECRET")
-
 	apiCfg.platform = os.Getenv("PLATFORM")
+	apiCfg.polkaKey = os.Getenv("POLKA_KEY")
 
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(http.StripPrefix("/app", http.FileServer(http.Dir(".")))))
 	mux.HandleFunc("GET /api/healthz", apiCfg.handlerReadiness)

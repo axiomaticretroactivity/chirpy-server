@@ -19,6 +19,7 @@ type apiConfig struct {
 	fileserverHits atomic.Int32
 	platform       string
 	secret         string
+	polkaKey       string
 }
 
 type userResponse struct {
@@ -270,6 +271,16 @@ func (cfg *apiConfig) handlerUpgradeUser(w http.ResponseWriter, r *http.Request)
 
 	if params.Event != "user.upgraded" {
 		w.WriteHeader(204)
+		return
+	}
+
+	key, err := auth.GetAPIKey(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Missing or malformed authorization header")
+		return
+	}
+	if key != cfg.polkaKey {
+		respondWithError(w, 401, "Invalid API key")
 		return
 	}
 
