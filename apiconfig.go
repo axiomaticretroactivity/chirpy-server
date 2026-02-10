@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"sync/atomic"
 	"time"
 
@@ -142,14 +143,7 @@ func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	respBody := chirpResponse{
-		ID:        chirp.ID,
-		CreatedAt: chirp.CreatedAt,
-		UpdatedAt: chirp.UpdatedAt,
-		Body:      chirp.Body,
-		UserID:    chirp.UserID.String(),
-	}
-	respondWithJSON(w, 201, respBody)
+	respondWithJSON(w, 201, formatChirp(chirp))
 }
 
 func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -418,7 +412,7 @@ func (cfg *apiConfig) handlerGetChirps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var chirpsSlice []database.Chirp
+	var chirpsSlice []chirpResponse
 	authorIDString := r.URL.Query().Get("author_id")
 	authorID, err := uuid.Parse(authorIDString)
 	if err != nil {
@@ -427,14 +421,24 @@ func (cfg *apiConfig) handlerGetChirps(w http.ResponseWriter, r *http.Request) {
 
 	if authorID == uuid.Nil {
 		for _, chirp := range chirps {
-			chirpsSlice = append(chirpsSlice, chirp)
+			chirpsSlice = append(chirpsSlice, formatChirp(chirp))
 		}
 	} else {
 		for _, chirp := range chirps {
 			if chirp.UserID == authorID {
-				chirpsSlice = append(chirpsSlice, chirp)
+				chirpsSlice = append(chirpsSlice, formatChirp(chirp))
 			}
 		}
+	}
+
+	if r.URL.Query().Get("sort") == "desc" {
+		sort.Slice(chirpsSlice, func(i int, j int) bool {
+			return chirpsSlice[i].CreatedAt.After(chirpsSlice[j].CreatedAt)
+		})
+	} else {
+		sort.Slice(chirpsSlice, func(i int, j int) bool {
+			return chirpsSlice[i].CreatedAt.Before(chirpsSlice[j].CreatedAt)
+		})
 	}
 
 	respondWithJSON(w, 200, chirpsSlice)

@@ -17,6 +17,10 @@ WHERE id = $1;
 SELECT * FROM chirps
 ORDER BY created_at;
 
+-- name: GetAllChirpsDesc :many
+SELECT * FROM chirps
+ORDER BY created_at DESC;
+
 -- name: DeleteChirp :exec
 DELETE FROM chirps
 WHERE id = $1;

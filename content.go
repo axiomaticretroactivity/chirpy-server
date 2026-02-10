@@ -2,6 +2,8 @@ package main
 
 import (
 	"strings"
+
+	"github.com/axiomaticretroactivity/chirpy-server/internal/database"
 )
 
 var profanity = []string{"kerfuffle", "sharbert", "fornax"}
@@ -30,4 +32,14 @@ func isEmail(input string) bool {
 		return true
 	}
 	return false
+}
+
+func formatChirp(chirp database.Chirp) chirpResponse {
+	return chirpResponse{
+		ID:        chirp.ID,
+		CreatedAt: chirp.CreatedAt,
+		UpdatedAt: chirp.UpdatedAt,
+		Body:      chirp.Body,
+		UserID:    chirp.UserID.String(),
+	}
 }
